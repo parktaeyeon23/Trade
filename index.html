@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0A0A0F">
+  <title>트레이딩 셋업 분석기</title>
+  <link rel="manifest" href="data:application/json,{&quot;name&quot;:&quot;Trading Setup Analyzer&quot;,&quot;short_name&quot;:&quot;TradeSetup&quot;,&quot;start_url&quot;:&quot;.&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;background_color&quot;:&quot;%230A0A0F&quot;,&quot;theme_color&quot;:&quot;%230A0A0F&quot;}">
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    
+    html, body, #root {
+      height: 100%;
+      width: 100%;
+      overflow-x: hidden;
+    }
+    
+    body {
+      font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(135deg, #0A0A0F 0%, #12121A 50%, #0D1117 100%);
+      color: #E5E7EB;
+    }
+    
+    /* iOS 노치 대응 */
+    @supports (padding-top: env(safe-area-inset-top)) {
+      body {
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  
+  <script type="text/babel">
+    const { useState, useMemo } = React;
+
+    const TradingSetupTool = () => {
+      const [activeTab, setActiveTab] = useState('checklist');
+      
+      // Checklist State
+      const [checklist, setChecklist] = useState({
+        nearAllTimeHigh: false,
+        above20MA: false,
+        above50MA: false,
+        above200MA: false,
+        trendAlignment: false,
+        properBaseDepth: false,
+        minBaseLength: false,
+        vcpPattern: false,
+        cleanPattern: false,
+        tightConsolidation: false,
+        volumeContraction: false,
+        volumeOnBreakout: false,
+        dryUpVolume: false,
+        institutionalAccum: false,
+        rsAbove80: false,
+        outperformMarket: false,
+        sectorLeader: false,
+        holdsOnPullback: false,
+        earningsGrowth: false,
+        salesGrowth: false,
+        newProduct: false,
+        institutionalSponsorship: false,
+        lowRiskEntry: false,
+        properPivot: false,
+        marketInUptrend: false,
+      });
+      
+      // Position Sizing State
+      const [marketCondition, setMarketCondition] = useState('uptrend');
+      const [selectedR, setSelectedR] = useState(0.5);
+      const [totalCapitalKRW, setTotalCapitalKRW] = useState('');
+      const [entryPrice, setEntryPrice] = useState('');
+      const [stopLoss, setStopLoss] = useState('');
+      const [exchangeRate, setExchangeRate] = useState('1450');
+      const [baseCurrency, setBaseCurrency] = useState('KRW');
+      
+      const displayedCapital = useMemo(() => {
+        if (!totalCapitalKRW) return '';
+        const krwValue = parseFloat(totalCapitalKRW);
+        if (isNaN(krwValue)) return '';
+        
+        if (baseCurrency === 'KRW') {
+          return krwValue.toString();
+        } else {
+          const rate = parseFloat(exchangeRate) || 1450;
+          return (krwValue / rate).toFixed(2);
+        }
+      }, [totalCapitalKRW, baseCurrency, exchangeRate]);
+      
+      const handleCapitalChange = (value) => {
+        if (!value) {
+          setTotalCapitalKRW('');
+          return;
+        }
+        const numValue = parseFloat(value);
+        if (isNaN(numValue)) return;
+        
+        if (baseCurrency === 'KRW') {
+          setTotalCapitalKRW(numValue.toString());
+        } else {
+          const rate = parseFloat(exchangeRate) || 1450;
+          setTotalCapitalKRW((numValue * rate).toString());
+        }
+      };
+      
+      // Calculate Setup Grade
+      const gradeInfo = useMemo(() => {
+        const categories = {
+          priceStructure: ['nearAllTimeHigh', 'above20MA', 'above50MA', 'above200MA', 'trendAlignment'],
+          baseStructure: ['properBaseDepth', 'minBaseLength', 'vcpPattern', 'cleanPattern', 'tightConsolidation'],
+          volume: ['volumeContraction', 'volumeOnBreakout', 'dryUpVolume', 'institutionalAccum'],
+          relativeStrength: ['rsAbove80', 'outperformMarket', 'sectorLeader', 'holdsOnPullback'],
+          fundamentals: ['earningsGrowth', 'salesGrowth', 'newProduct', 'institutionalSponsorship'],
+          entryQuality: ['lowRiskEntry', 'properPivot', 'marketInUptrend'],
+        };
+        
+        let totalChecked = 0;
+        let totalItems = 0;
+        const categoryScores = {};
+        
+        Object.entries(categories).forEach(([cat, items]) => {
+          const checked = items.filter(item => checklist[item]).length;
+          categoryScores[cat] = { checked, total: items.length, percent: (checked / items.length) * 100 };
+          totalChecked += checked;
+          totalItems += items.length;
+        });
+        
+        const overallPercent = (totalChecked / totalItems) * 100;
+        
+        let grade, color, message;
+        if (overallPercent >= 90) {
+          grade = 'A+';
+          color = '#00D26A';
+          message = '완벽한 셋업! 풀 포지션 진입 가능';
+        } else if (overallPercent >= 80) {
+          grade = 'A';
+          color = '#22C55E';
+          message = '우수한 셋업. 정상 포지션 진입';
+        } else if (overallPercent >= 70) {
+          grade = 'B+';
+          color = '#84CC16';
+          message = '양호한 셋업. 절반 포지션 고려';
+        } else if (overallPercent >= 60) {
+          grade = 'B';
+          color = '#EAB308';
+          message = '평균적 셋업. 소량 포지션만';
+        } else if (overallPercent >= 50) {
+          grade = 'C+';
+          color = '#F97316';
+          message = '약한 셋업. 신중한 접근 필요';
+        } else {
+          grade = 'C';
+          color = '#EF4444';
+          message = '진입 비추천. 더 좋은 기회를 기다리세요';
+        }
+        
+        return { grade, color, message, overallPercent, categoryScores, totalChecked, totalItems };
+      }, [checklist]);
+      
+      const rRecommendations = {
+        strongUptrend: { min: 0.75, max: 1.25, recommended: 1, description: '강한 상승장 - 공격적 포지션 가능' },
+        uptrend: { min: 0.5, max: 1, recommended: 0.75, description: '상승장 - 정상 포지션' },
+        choppy: { min: 0.25, max: 0.5, recommended: 0.25, description: '횡보장 - 보수적 포지션' },
+        downtrend: { min: 0, max: 0.25, recommended: 0, description: '하락장 - 현금 보유 권장' },
+      };
+      
+      const positionCalcs = useMemo(() => {
+        const capitalKRW = parseFloat(totalCapitalKRW) || 0;
+        const entry = parseFloat(entryPrice) || 0;
+        const stop = parseFloat(stopLoss) || 0;
+        const rate = parseFloat(exchangeRate) || 1450;
+        
+        const capital = baseCurrency === 'KRW' ? capitalKRW : capitalKRW / rate;
+        
+        if (capital <= 0 || entry <= 0 || stop <= 0 || entry <= stop) {
+          return null;
+        }
+        
+        const riskPerShare = entry - stop;
+        const riskPercent = (riskPerShare / entry) * 100;
+        
+        const results = [0.25, 0.5, 0.75, 1].map(r => {
+          const riskAmount = capital * (r / 100);
+          const shares = Math.floor(riskAmount / riskPerShare);
+          const positionValue = shares * entry;
+          const positionPercent = (positionValue / capital) * 100;
+          const maxLoss = shares * riskPerShare;
+          
+          const positionValueKRW = baseCurrency === 'KRW' ? positionValue : positionValue * rate;
+          const positionValueUSD = baseCurrency === 'USD' ? positionValue : positionValue / rate;
+          const maxLossKRW = baseCurrency === 'KRW' ? maxLoss : maxLoss * rate;
+          const maxLossUSD = baseCurrency === 'USD' ? maxLoss : maxLoss / rate;
+          
+          return { 
+            r, riskAmount, shares, positionValue, positionPercent, maxLoss,
+            positionValueKRW, positionValueUSD, maxLossKRW, maxLossUSD,
+            capitalKRW
+          };
+        });
+        
+        return { results, riskPerShare, riskPercent, rate, capitalKRW };
+      }, [totalCapitalKRW, entryPrice, stopLoss, exchangeRate, baseCurrency]);
+      
+      const handleCheckToggle = (key) => {
+        setChecklist(prev => ({ ...prev, [key]: !prev[key] }));
+      };
+      
+      const resetChecklist = () => {
+        setChecklist(Object.fromEntries(Object.keys(checklist).map(k => [k, false])));
+      };
+
+      const CheckItem = ({ id, label, checked }) => (
+        <button
+          onClick={() => handleCheckToggle(id)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '10px 12px',
+            background: checked ? 'rgba(34, 197, 94, 0.1)' : 'rgba(255,255,255,0.02)',
+            border: `1px solid ${checked ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255,255,255,0.05)'}`,
+            borderRadius: '10px',
+            cursor: 'pointer',
+            width: '100%',
+            textAlign: 'left',
+            transition: 'all 0.2s ease',
+          }}
+        >
+          <span style={{
+            width: '22px',
+            height: '22px',
+            borderRadius: '6px',
+            border: `2px solid ${checked ? '#22C55E' : 'rgba(255,255,255,0.2)'}`,
+            background: checked ? '#22C55E' : 'transparent',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}>
+            {checked && (
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" style={{ width: '14px', height: '14px' }}>
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            )}
+          </span>
+          <span style={{ fontSize: '0.85rem', color: checked ? '#86EFAC' : '#D1D5DB' }}>{label}</span>
+        </button>
+      );
+      
+      const CategorySection = ({ title, icon, items, categoryKey, score }) => (
+        <div style={{
+          background: 'rgba(255,255,255,0.02)',
+          borderRadius: '16px',
+          padding: '16px',
+          marginBottom: '12px',
+          border: '1px solid rgba(255,255,255,0.05)',
+        }}>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            marginBottom: '12px',
+            paddingBottom: '10px',
+            borderBottom: '1px solid rgba(255,255,255,0.05)',
+          }}>
+            <span style={{ fontSize: '1.2rem' }}>{icon}</span>
+            <span style={{ fontWeight: 600, fontSize: '0.95rem', flex: 1 }}>{title}</span>
+            <span style={{ 
+              fontFamily: "'JetBrains Mono', monospace",
+              fontWeight: 600,
+              fontSize: '0.85rem',
+              color: score.percent >= 80 ? '#22C55E' : score.percent >= 60 ? '#EAB308' : '#EF4444'
+            }}>
+              {score.checked}/{score.total}
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {items.map(({ id, label }) => (
+              <CheckItem key={id} id={id} label={label} checked={checklist[id]} />
+            ))}
+          </div>
+        </div>
+      );
+
+      const styles = {
+        container: {
+          minHeight: '100vh',
+          background: 'linear-gradient(135deg, #0A0A0F 0%, #12121A 50%, #0D1117 100%)',
+          fontFamily: "'Outfit', sans-serif",
+          color: '#E5E7EB',
+          padding: '12px',
+        },
+        header: {
+          textAlign: 'center',
+          padding: '20px 0 16px',
+          position: 'relative',
+        },
+        headerTitle: {
+          fontSize: '1.5rem',
+          fontWeight: 800,
+          background: 'linear-gradient(135deg, #A5B4FC 0%, #818CF8 50%, #6366F1 100%)',
+          WebkitBackgroundClip: 'text',
+          WebkitTextFillColor: 'transparent',
+          letterSpacing: '-0.02em',
+        },
+        subtitle: {
+          fontSize: '0.75rem',
+          color: '#6B7280',
+          marginTop: '4px',
+          fontWeight: 400,
+          letterSpacing: '0.1em',
+          textTransform: 'uppercase',
+        },
+        tabContainer: {
+          display: 'flex',
+          gap: '8px',
+          padding: '4px',
+          background: 'rgba(255,255,255,0.03)',
+          borderRadius: '14px',
+          marginBottom: '16px',
+          border: '1px solid rgba(255,255,255,0.05)',
+        },
+        tabBtn: {
+          flex: 1,
+          padding: '12px 16px',
+          border: 'none',
+          background: 'transparent',
+          color: '#6B7280',
+          fontFamily: "'Outfit', sans-serif",
+          fontSize: '0.85rem',
+          fontWeight: 600,
+          borderRadius: '10px',
+          cursor: 'pointer',
+          transition: 'all 0.25s ease',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+        },
+        tabBtnActive: {
+          background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)',
+          color: 'white',
+          boxShadow: '0 4px 20px rgba(99, 102, 241, 0.4)',
+        },
+        gradeDisplay: {
+          textAlign: 'center',
+          padding: '24px',
+          background: 'linear-gradient(145deg, rgba(99,102,241,0.1) 0%, rgba(139,92,246,0.05) 100%)',
+          borderRadius: '20px',
+          marginBottom: '16px',
+          border: '1px solid rgba(99,102,241,0.2)',
+        },
+        sectionCard: {
+          background: 'rgba(255,255,255,0.02)',
+          borderRadius: '16px',
+          padding: '16px',
+          marginBottom: '12px',
+          border: '1px solid rgba(255,255,255,0.05)',
+        },
+        sectionTitle: {
+          fontSize: '0.8rem',
+          fontWeight: 600,
+          color: '#9CA3AF',
+          textTransform: 'uppercase',
+          letterSpacing: '0.1em',
+          marginBottom: '12px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+        },
+        inputField: {
+          width: '100%',
+          padding: '14px 16px',
+          background: 'rgba(255,255,255,0.03)',
+          border: '1px solid rgba(255,255,255,0.1)',
+          borderRadius: '10px',
+          color: '#E5E7EB',
+          fontFamily: "'JetBrains Mono', monospace",
+          fontSize: '1rem',
+          outline: 'none',
+        },
+        resultsCard: {
+          background: 'linear-gradient(145deg, rgba(34,197,94,0.05) 0%, rgba(16,185,129,0.02) 100%)',
+          border: '1px solid rgba(34,197,94,0.2)',
+          borderRadius: '16px',
+          padding: '20px',
+          marginTop: '16px',
+        },
+      };
+
+      return (
+        <div style={styles.container}>
+          <header style={styles.header}>
+            <h1 style={styles.headerTitle}>트레이딩 셋업 분석기</h1>
+            <div style={styles.subtitle}>Momentum Trading Setup Analyzer</div>
+          </header>
+          
+          <div style={styles.tabContainer}>
+            <button 
+              style={{...styles.tabBtn, ...(activeTab === 'checklist' ? styles.tabBtnActive : {})}}
+              onClick={() => setActiveTab('checklist')}
+            >
+              <span>✓</span> 셋업 체크리스트
+            </button>
+            <button 
+              style={{...styles.tabBtn, ...(activeTab === 'sizing' ? styles.tabBtnActive : {})}}
+              onClick={() => setActiveTab('sizing')}
+            >
+              <span>📊</span> 포지션 사이징
+            </button>
+          </div>
+          
+          {activeTab === 'checklist' && (
+            <div>
+              <div style={styles.gradeDisplay}>
+                <div style={{ fontSize: '4rem', fontWeight: 800, color: gradeInfo.color }}>
+                  {gradeInfo.grade}
+                </div>
+                <div style={{ fontSize: '0.9rem', marginTop: '8px', color: '#9CA3AF' }}>
+                  {gradeInfo.message}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', marginTop: '16px' }}>
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.5rem', fontWeight: 700, color: '#A5B4FC' }}>
+                      {gradeInfo.totalChecked}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#6B7280', textTransform: 'uppercase' }}>체크됨</div>
+                  </div>
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.5rem', fontWeight: 700, color: '#A5B4FC' }}>
+                      {gradeInfo.totalItems}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#6B7280', textTransform: 'uppercase' }}>전체</div>
+                  </div>
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.5rem', fontWeight: 700, color: '#A5B4FC' }}>
+                      {Math.round(gradeInfo.overallPercent)}%
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#6B7280', textTransform: 'uppercase' }}>달성률</div>
+                  </div>
+                </div>
+              </div>
+              
+              <CategorySection
+                title="가격 구조" icon="📈" categoryKey="priceStructure"
+                score={gradeInfo.categoryScores.priceStructure}
+                items={[
+                  { id: 'nearAllTimeHigh', label: '52주 신고가 근처 또는 돌파' },
+                  { id: 'above20MA', label: '20일 이동평균선 위에서 거래' },
+                  { id: 'above50MA', label: '50일 이동평균선 위에서 거래' },
+                  { id: 'above200MA', label: '200일 이동평균선 위에서 거래' },
+                  { id: 'trendAlignment', label: '이평선 정배열 (20 > 50 > 200)' },
+                ]}
+              />
+              
+              <CategorySection
+                title="베이스 구조" icon="🏗️" categoryKey="baseStructure"
+                score={gradeInfo.categoryScores.baseStructure}
+                items={[
+                  { id: 'properBaseDepth', label: '베이스 깊이 10-35% (적정)' },
+                  { id: 'minBaseLength', label: '최소 5-6주 이상 베이스 형성' },
+                  { id: 'vcpPattern', label: 'VCP 패턴 (변동성 수축)' },
+                  { id: 'cleanPattern', label: '깨끗한 차트 패턴' },
+                  { id: 'tightConsolidation', label: '타이트한 가격 수렴' },
+                ]}
+              />
+              
+              <CategorySection
+                title="거래량" icon="📊" categoryKey="volume"
+                score={gradeInfo.categoryScores.volume}
+                items={[
+                  { id: 'volumeContraction', label: '베이스에서 거래량 점진적 감소' },
+                  { id: 'volumeOnBreakout', label: '돌파 시 거래량 50%+ 증가' },
+                  { id: 'dryUpVolume', label: '피벗 직전 거래량 고갈' },
+                  { id: 'institutionalAccum', label: '기관 매집 흔적 (대량 거래)' },
+                ]}
+              />
+              
+              <CategorySection
+                title="상대 강도" icon="💪" categoryKey="relativeStrength"
+                score={gradeInfo.categoryScores.relativeStrength}
+                items={[
+                  { id: 'rsAbove80', label: 'RS Rating 80 이상' },
+                  { id: 'outperformMarket', label: '시장 대비 아웃퍼폼' },
+                  { id: 'sectorLeader', label: '해당 섹터 내 리더' },
+                  { id: 'holdsOnPullback', label: '시장 조정 시 잘 버팀' },
+                ]}
+              />
+              
+              <CategorySection
+                title="펀더멘탈" icon="📑" categoryKey="fundamentals"
+                score={gradeInfo.categoryScores.fundamentals}
+                items={[
+                  { id: 'earningsGrowth', label: '이익 성장률 25%+' },
+                  { id: 'salesGrowth', label: '매출 성장률 25%+' },
+                  { id: 'newProduct', label: '신제품/신경영/신기술' },
+                  { id: 'institutionalSponsorship', label: '기관 투자자 보유' },
+                ]}
+              />
+              
+              <CategorySection
+                title="진입 품질" icon="🎯" categoryKey="entryQuality"
+                score={gradeInfo.categoryScores.entryQuality}
+                items={[
+                  { id: 'lowRiskEntry', label: '손절가 근접 (낮은 리스크)' },
+                  { id: 'properPivot', label: '적절한 피벗 포인트' },
+                  { id: 'marketInUptrend', label: '시장 전체가 상승 추세' },
+                ]}
+              />
+              
+              <button onClick={resetChecklist} style={{
+                width: '100%',
+                padding: '14px',
+                background: 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                borderRadius: '12px',
+                color: '#FCA5A5',
+                fontFamily: "'Outfit', sans-serif",
+                fontSize: '0.9rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                marginTop: '16px',
+              }}>
+                🔄 체크리스트 초기화
+              </button>
+              
+              <div style={{
+                marginTop: '20px',
+                padding: '16px',
+                background: 'rgba(255,255,255,0.02)',
+                borderRadius: '12px',
+                border: '1px solid rgba(255,255,255,0.05)',
+              }}>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '10px' }}>
+                  참고 트레이더
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {['Qullamaggie', 'Mark Minervini', 'Oliver Kell', 'Stockbee', 'Nicolas Darvas', 'William O\'Neil'].map(name => (
+                    <span key={name} style={{
+                      padding: '6px 12px',
+                      background: 'rgba(99, 102, 241, 0.1)',
+                      border: '1px solid rgba(99, 102, 241, 0.2)',
+                      borderRadius: '20px',
+                      fontSize: '0.75rem',
+                      color: '#A5B4FC',
+                    }}>{name}</span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          
+          {activeTab === 'sizing' && (
+            <div>
+              <div style={styles.sectionCard}>
+                <div style={styles.sectionTitle}>
+                  <span>🌡️</span> 마켓 컨디션
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+                  {[
+                    { key: 'strongUptrend', label: '🚀 강한 상승장', r: 'R: 0.75 ~ 1.25' },
+                    { key: 'uptrend', label: '📈 상승장', r: 'R: 0.5 ~ 1.0' },
+                    { key: 'choppy', label: '↔️ 횡보장', r: 'R: 0.25 ~ 0.5' },
+                    { key: 'downtrend', label: '📉 하락장', r: 'R: 0 ~ 0.25' },
+                  ].map(item => (
+                    <button key={item.key} onClick={() => setMarketCondition(item.key)} style={{
+                      padding: '14px 12px',
+                      background: marketCondition === item.key ? 'rgba(99, 102, 241, 0.15)' : 'rgba(255,255,255,0.03)',
+                      border: `1px solid ${marketCondition === item.key ? '#6366F1' : 'rgba(255,255,255,0.08)'}`,
+                      borderRadius: '12px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}>
+                      <span style={{ display: 'block', fontFamily: "'Outfit', sans-serif", fontSize: '0.85rem', fontWeight: 600, color: '#E5E7EB' }}>{item.label}</span>
+                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: marketCondition === item.key ? '#A5B4FC' : '#6B7280' }}>{item.r}</span>
+                    </button>
+                  ))}
+                </div>
+                
+                <div style={{
+                  background: 'linear-gradient(135deg, rgba(99,102,241,0.1) 0%, rgba(139,92,246,0.05) 100%)',
+                  border: '1px solid rgba(99,102,241,0.2)',
+                  borderRadius: '12px',
+                  padding: '14px',
+                  marginTop: '12px',
+                }}>
+                  <div style={{ fontSize: '0.75rem', color: '#A5B4FC', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>구루 추천 R</div>
+                  <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.5rem', fontWeight: 700, color: '#818CF8' }}>{rRecommendations[marketCondition].recommended}R</div>
+                  <div style={{ fontSize: '0.8rem', color: '#9CA3AF', marginTop: '4px' }}>{rRecommendations[marketCondition].description}</div>
+                </div>
+              </div>
+              
+              <div style={styles.sectionCard}>
+                <div style={styles.sectionTitle}>
+                  <span>💰</span> 자산 & 진입 정보
+                </div>
+                
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+                  <button onClick={() => setBaseCurrency('KRW')} style={{
+                    flex: 1, padding: '12px',
+                    background: baseCurrency === 'KRW' ? 'rgba(99, 102, 241, 0.15)' : 'rgba(255,255,255,0.03)',
+                    border: `1px solid ${baseCurrency === 'KRW' ? '#6366F1' : 'rgba(255,255,255,0.08)'}`,
+                    borderRadius: '10px',
+                    color: baseCurrency === 'KRW' ? '#A5B4FC' : '#9CA3AF',
+                    fontFamily: "'Outfit', sans-serif",
+                    fontSize: '0.85rem',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}>🇰🇷 원화 (KRW)</button>
+                  <button onClick={() => setBaseCurrency('USD')} style={{
+                    flex: 1, padding: '12px',
+                    background: baseCurrency === 'USD' ? 'rgba(99, 102, 241, 0.15)' : 'rgba(255,255,255,0.03)',
+                    border: `1px solid ${baseCurrency === 'USD' ? '#6366F1' : 'rgba(255,255,255,0.08)'}`,
+                    borderRadius: '10px',
+                    color: baseCurrency === 'USD' ? '#A5B4FC' : '#9CA3AF',
+                    fontFamily: "'Outfit', sans-serif",
+                    fontSize: '0.85rem',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}>🇺🇸 달러 (USD)</button>
+                </div>
+                
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#9CA3AF', marginBottom: '6px', fontWeight: 500 }}>환율 (₩/$)</label>
+                  <input type="number" placeholder="1450" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} style={styles.inputField} />
+                </div>
+                
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#9CA3AF', marginBottom: '6px', fontWeight: 500 }}>총 자산 ({baseCurrency === 'KRW' ? '원' : '달러'})</label>
+                  <input type="number" placeholder={baseCurrency === 'KRW' ? '예: 10000000' : '예: 10000'} value={displayedCapital} onChange={(e) => handleCapitalChange(e.target.value)} style={styles.inputField} />
+                  {totalCapitalKRW && parseFloat(totalCapitalKRW) > 0 && (
+                    <div style={{
+                      display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', padding: '10px 14px',
+                      background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, rgba(99, 102, 241, 0.05) 100%)',
+                      border: '1px solid rgba(59, 130, 246, 0.2)',
+                      borderRadius: '10px',
+                    }}>
+                      <span style={{ fontSize: '1.2rem' }}>{baseCurrency === 'KRW' ? '🇺🇸' : '🇰🇷'}</span>
+                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.1rem', fontWeight: 700, color: '#60A5FA' }}>
+                        {baseCurrency === 'KRW' 
+                          ? `$${(parseFloat(totalCapitalKRW) / parseFloat(exchangeRate || 1450)).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                          : `₩${parseFloat(totalCapitalKRW).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                        }
+                      </span>
+                      <span style={{ fontSize: '0.75rem', color: '#6B7280', marginLeft: 'auto' }}>{baseCurrency === 'KRW' ? '달러 환산' : '원화 환산'}</span>
+                    </div>
+                  )}
+                </div>
+                
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#9CA3AF', marginBottom: '6px', fontWeight: 500 }}>진입 가격 ({baseCurrency === 'KRW' ? '원' : '달러'})</label>
+                  <input type="number" placeholder={baseCurrency === 'KRW' ? '예: 50000' : '예: 150'} value={entryPrice} onChange={(e) => setEntryPrice(e.target.value)} style={styles.inputField} />
+                </div>
+                
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: '#9CA3AF', marginBottom: '6px', fontWeight: 500 }}>손절 가격 ({baseCurrency === 'KRW' ? '원' : '달러'})</label>
+                  <input type="number" placeholder={baseCurrency === 'KRW' ? '예: 47500' : '예: 142'} value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} style={styles.inputField} />
+                </div>
+              </div>
+              
+              <div style={styles.sectionCard}>
+                <div style={styles.sectionTitle}>
+                  <span>🎚️</span> 리스크 선택 (R)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                  {[0.25, 0.5, 0.75, 1].map(r => (
+                    <button key={r} onClick={() => setSelectedR(r)} style={{
+                      padding: '12px 8px',
+                      background: selectedR === r ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255,255,255,0.03)',
+                      border: `1px solid ${selectedR === r ? '#22C55E' : 'rgba(255,255,255,0.08)'}`,
+                      borderRadius: '10px',
+                      cursor: 'pointer',
+                      textAlign: 'center',
+                    }}>
+                      <span style={{ display: 'block', fontFamily: "'JetBrains Mono', monospace", fontSize: '1rem', fontWeight: 600, color: selectedR === r ? '#86EFAC' : '#E5E7EB' }}>{r}R</span>
+                      <span style={{ fontSize: '0.7rem', color: '#6B7280', marginTop: '2px' }}>{r}%</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              
+              {positionCalcs ? (
+                <>
+                  <div style={styles.resultsCard}>
+                    <div style={{ textAlign: 'center', marginBottom: '16px' }}>
+                      <span style={{ fontSize: '1rem', fontWeight: 600, color: '#86EFAC' }}>📊 {selectedR}R 포지션 결과</span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
+                      <div style={{ textAlign: 'center' }}>
+                        <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.4rem', fontWeight: 700, color: '#22C55E' }}>
+                          {positionCalcs.results.find(r => r.r === selectedR)?.shares.toLocaleString() || 0}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: '#6B7280', textTransform: 'uppercase', marginTop: '4px' }}>매수 수량 (주)</div>
+                      </div>
+                      <div style={{ textAlign: 'center' }}>
+                        <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.4rem', fontWeight: 700, color: '#22C55E' }}>
+                          {positionCalcs.results.find(r => r.r === selectedR)?.positionPercent.toFixed(1) || 0}%
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: '#6B7280', textTransform: 'uppercase', marginTop: '4px' }}>자산 대비 비중</div>
+                      </div>
+                    </div>
+                    
+                    <div style={{ display: 'flex', gap: '12px', marginTop: '16px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                      <div style={{ flex: 1, display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
+                        <span style={{ fontSize: '1.5rem' }}>🇰🇷</span>
+                        <div>
+                          <div style={{ fontSize: '0.7rem', color: '#6B7280', textTransform: 'uppercase', marginBottom: '4px' }}>포지션 (KRW)</div>
+                          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.1rem', fontWeight: 700, color: '#22C55E' }}>
+                            ₩{positionCalcs.results.find(r => r.r === selectedR)?.positionValueKRW.toLocaleString(undefined, { maximumFractionDigits: 0 }) || 0}
+                          </div>
+                          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: '#FCA5A5', marginTop: '4px' }}>
+                            손절 시: -₩{positionCalcs.results.find(r => r.r === selectedR)?.maxLossKRW.toLocaleString(undefined, { maximumFractionDigits: 0 }) || 0}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ flex: 1, display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
+                        <span style={{ fontSize: '1.5rem' }}>🇺🇸</span>
+                        <div>
+                          <div style={{ fontSize: '0.7rem', color: '#6B7280', textTransform: 'uppercase', marginBottom: '4px' }}>포지션 (USD)</div>
+                          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '1.1rem', fontWeight: 700, color: '#22C55E' }}>
+                            ${positionCalcs.results.find(r => r.r === selectedR)?.positionValueUSD.toLocaleString(undefined, { maximumFractionDigits: 2 }) || 0}
+                          </div>
+                          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: '#FCA5A5', marginTop: '4px' }}>
+                            손절 시: -${positionCalcs.results.find(r => r.r === selectedR)?.maxLossUSD.toLocaleString(undefined, { maximumFractionDigits: 2 }) || 0}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    
+                    <div style={{ textAlign: 'center', marginTop: '12px', padding: '8px', background: 'rgba(99, 102, 241, 0.1)', borderRadius: '8px', fontSize: '0.8rem', color: '#A5B4FC' }}>
+                      💱 적용 환율: ₩{parseFloat(exchangeRate).toLocaleString()} / $1
+                    </div>
+                  </div>
+                  
+                  <div style={{
+                    marginTop: '16px', padding: '12px',
+                    background: 'rgba(251, 191, 36, 0.1)',
+                    border: '1px solid rgba(251, 191, 36, 0.3)',
+                    borderRadius: '10px',
+                    display: 'flex', alignItems: 'flex-start', gap: '10px',
+                  }}>
+                    <span style={{ fontSize: '1.2rem' }}>⚠️</span>
+                    <span style={{ fontSize: '0.8rem', color: '#FCD34D', lineHeight: 1.4 }}>
+                      진입가 대비 손절가까지 <strong>{positionCalcs.riskPercent.toFixed(2)}%</strong> 하락 리스크. 
+                      손절 시 자산의 <strong>{selectedR}%</strong>를 잃게 됩니다.
+                    </span>
+                  </div>
+                  
+                  <div style={{ marginTop: '16px' }}>
+                    <div style={{ fontSize: '0.8rem', color: '#6B7280', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>모든 R 옵션 비교</div>
+                    {positionCalcs.results.map(result => (
+                      <div key={result.r} style={{
+                        display: 'flex', alignItems: 'center', padding: '12px',
+                        background: result.r === rRecommendations[marketCondition].recommended ? 'rgba(99, 102, 241, 0.1)' : 'rgba(255,255,255,0.02)',
+                        borderRadius: '10px', marginBottom: '6px',
+                        border: `1px solid ${result.r === rRecommendations[marketCondition].recommended ? 'rgba(99, 102, 241, 0.3)' : 'rgba(255,255,255,0.05)'}`,
+                      }}>
+                        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#A5B4FC', width: '50px' }}>
+                          {result.r}R
+                          {result.r === rRecommendations[marketCondition].recommended && (
+                            <span style={{ background: '#6366F1', color: 'white', fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', marginLeft: '8px' }}>추천</span>
+                          )}
+                        </span>
+                        <div style={{ flex: 1, display: 'flex', justifyContent: 'space-between', fontFamily: "'JetBrains Mono', monospace", fontSize: '0.8rem' }}>
+                          <span style={{ color: '#86EFAC' }}>{result.shares.toLocaleString()}주</span>
+                          <span style={{ color: '#93C5FD' }}>
+                            {baseCurrency === 'KRW' 
+                              ? `₩${(result.positionValueKRW / 10000).toFixed(1)}만`
+                              : `$${result.positionValueUSD.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                            }
+                          </span>
+                          <span style={{ color: '#FCA5A5' }}>
+                            {baseCurrency === 'KRW'
+                              ? `-₩${(result.maxLossKRW / 10000).toFixed(1)}만`
+                              : `-$${result.maxLossUSD.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                            }
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '40px 20px', color: '#6B7280' }}>
+                  <div style={{ fontSize: '2.5rem', marginBottom: '12px' }}>📝</div>
+                  <div>자산, 진입가격, 손절가를 입력하면<br/>포지션 사이징을 계산합니다</div>
+                </div>
+              )}
+              
+              <div style={{
+                marginTop: '20px', padding: '16px',
+                background: 'rgba(255,255,255,0.02)',
+                borderRadius: '12px',
+                border: '1px solid rgba(255,255,255,0.05)',
+              }}>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '10px' }}>리스크 관리 원칙</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {['Minervini: 0.5-1R', 'Qullamaggie: 0.25-0.5R', "O'Neil: 7-8% 손절", 'Kell: 셋업별 R 조절'].map(tag => (
+                    <span key={tag} style={{
+                      padding: '6px 12px',
+                      background: 'rgba(99, 102, 241, 0.1)',
+                      border: '1px solid rgba(99, 102, 241, 0.2)',
+                      borderRadius: '20px',
+                      fontSize: '0.75rem',
+                      color: '#A5B4FC',
+                    }}>{tag}</span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<TradingSetupTool />);
+  </script>
+</body>
+</html>
